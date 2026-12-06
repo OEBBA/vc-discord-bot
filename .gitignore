@@ -1,0 +1,10 @@
+target/
+.env
+bot-state*.json
+*.log
+.idea/
+*.iml
+.vscode/
+bot*.db
+bot*.db-*
+songs/

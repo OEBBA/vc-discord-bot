@@ -1,0 +1,161 @@
+# Songs whose title or file tags name one of these can't battle ("that looks like someone else's song").
+# One name per line. Case, accents and punctuation don't matter. Edit freely; the bot reads this at startup.
+# Keep names specific: a common word here would block innocent titles.
+
+# --- artists ---
+Drake
+Taylor Swift
+Kendrick Lamar
+Travis Scott
+Beyonce
+Rihanna
+Kanye West
+Ye West
+Jay-Z
+Eminem
+Nicki Minaj
+Cardi B
+Megan Thee Stallion
+Doja Cat
+SZA
+The Weeknd
+Bad Bunny
+J Balvin
+Karol G
+Peso Pluma
+Post Malone
+Billie Eilish
+Ariana Grande
+Olivia Rodrigo
+Dua Lipa
+Ed Sheeran
+Justin Bieber
+Bruno Mars
+Lady Gaga
+Sabrina Carpenter
+Chappell Roan
+Morgan Wallen
+Zach Bryan
+Luke Combs
+Chris Stapleton
+Metro Boomin
+21 Savage
+Lil Baby
+Lil Wayne
+Lil Uzi Vert
+Lil Durk
+Lil Nas X
+Young Thug
+Gunna
+Playboi Carti
+Tyler, The Creator
+J. Cole
+A$AP Rocky
+Childish Gambino
+Frank Ocean
+Kehlani
+Summer Walker
+Jhene Aiko
+H.E.R.
+Chris Brown
+Usher
+Miguel
+Brent Faiyaz
+Daniel Caesar
+Giveon
+Don Toliver
+Roddy Ricch
+DaBaby
+Polo G
+NBA YoungBoy
+YoungBoy Never Broke Again
+Jack Harlow
+Tyla
+Burna Boy
+Wizkid
+Davido
+Rema
+Tems
+Ice Spice
+Latto
+GloRilla
+Sexyy Red
+Central Cee
+Stormzy
+Coldplay
+Imagine Dragons
+Maroon 5
+OneRepublic
+Arctic Monkeys
+Linkin Park
+Harry Styles
+Shawn Mendes
+Selena Gomez
+Miley Cyrus
+Katy Perry
+Adele
+Sam Smith
+Lizzo
+Halsey
+Lana Del Rey
+Michael Jackson
+Whitney Houston
+Mariah Carey
+Tupac
+2Pac
+The Notorious B.I.G.
+Biggie Smalls
+Snoop Dogg
+Dr. Dre
+50 Cent
+Ice Cube
+Nas
+Pop Smoke
+Juice WRLD
+XXXTentacion
+Mac Miller
+Calvin Harris
+David Guetta
+Marshmello
+The Chainsmokers
+Avicii
+Kygo
+Daft Punk
+Skrillex
+Fred again..
+Jung Kook
+BTS
+BLACKPINK
+NewJeans
+Stray Kids
+Shakira
+Rosalia
+Ozuna
+Daddy Yankee
+Anuel AA
+Feid
+Rauw Alejandro
+Myke Towers
+
+# --- labels and distributors that only appear on released records ---
+Universal Music
+Sony Music
+Warner Records
+Warner Music
+Atlantic Records
+Interscope
+Republic Records
+Columbia Records
+RCA Records
+Def Jam
+Capitol Records
+Epic Records
+Island Records
+Young Money
+Cash Money
+OVO Sound
+Top Dawg Entertainment
+Quality Control Music
+300 Entertainment
+Roc Nation
+XL Recordings
