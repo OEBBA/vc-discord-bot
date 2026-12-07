@@ -72,6 +72,12 @@ public class Commands extends ListenerAdapter {
                         .addOption(OptionType.BOOLEAN, "i_own_this", "True if you made this song or own its rights", true)
                         .addOption(OptionType.USER, "opponent", "Challenge someone (leave empty to take the next opponent)", false)
                         .setGuildOnly(true),
+                net.dv8tion.jda.api.interactions.commands.build.Commands.slash("drop", "Share one of your songs in #premieres (one a day, +" + Game.DROP_POINTS + " Vibe Points)")
+                        .addOption(OptionType.ATTACHMENT, "song", "Your song (MP3, WAV, M4A, OGG or FLAC)", true)
+                        .addOption(OptionType.STRING, "title", "The song's title", true)
+                        .addOption(OptionType.BOOLEAN, "i_own_this", "True if you made this song or own its rights", true)
+                        .addOption(OptionType.BOOLEAN, "share_on_socials", "True to let VibeCity post it on its socials if it's featured", false)
+                        .setGuildOnly(true),
                 net.dv8tion.jda.api.interactions.commands.build.Commands.slash("battle-void", "Mods: void a song that isn't the uploader's own")
                         .addOption(OptionType.INTEGER, "battle", "The battle number (shown on the card)", true)
                         .addOptions(new net.dv8tion.jda.api.interactions.commands.build.OptionData(OptionType.STRING, "side", "Which song", true)
@@ -135,6 +141,7 @@ public class Commands extends ListenerAdapter {
             case "vibecity" -> hub.open(event);
             case "daily" -> hub.daily(event);
             case "battle" -> battles.battle(event);
+            case "drop" -> battles.drop(event);
             case "battle-void" -> battles.voidCommand(event);
             case "battle-test-season" -> battles.testEndSeason(event);
             default -> { }

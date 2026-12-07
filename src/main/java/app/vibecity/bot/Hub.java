@@ -31,7 +31,8 @@ public class Hub {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Hub.class);
 
-    public enum Page { LADDER, BATTLE, TUNE, QUESTS, SHOP }
+    /** POINTS, GUIDE and PREMIUM are reached from buttons under the leaderboard (a nav row holds only 5 buttons). */
+    public enum Page { LADDER, BATTLE, TUNE, QUESTS, SHOP, POINTS, GUIDE, PREMIUM }
 
     static final int PER_PAGE = 10;
     static final List<String> FLAIRS = List.of("🔥", "⚡", "👑", "💎", "🌙", "🎸", "🎹", "🎧", "🦋", "🐐");
@@ -252,6 +253,33 @@ public class Hub {
                 rows.add(ActionRow.of(
                         Button.secondary("hub:LADDER:" + (pg - 1), "◀ Prev").withDisabled(pg == 0),
                         Button.secondary("hub:LADDER:" + (pg + 1), "Next ▶").withDisabled(pg >= pages - 1)));
+                rows.add(boardsRow(Page.LADDER));
+            }
+            case POINTS -> {
+                int size = game.pointsBoardSize(season);
+                int pages = Math.max(1, (size + PER_PAGE - 1) / PER_PAGE);
+                int pg = Math.max(0, Math.min(n, pages - 1));
+                int mine = game.pointsPlace(season, me);
+                e.setColor(Cards.GOLD).setTitle("💰 Points board · " + Game.seasonName(season))
+                        .setDescription(BattleCards.pointsRows(game.pointsBoard(season, pg * PER_PAGE, PER_PAGE), pg * PER_PAGE, season, me)
+                                + "\n\n" + (mine > 0 ? "📍 You're **#" + mine + "** with **" + game.earned(season, me) + "** earned."
+                                        : "📍 Earn your first points: enter Hit of the Day, /drop a song or /daily.")
+                                + "\n⏳ Resets " + Cards.relative(Game.seasonEnds(now)) + ". Tap 📖 How to climb for every way to earn.")
+                        .setFooter("Page " + (pg + 1) + " of " + pages + " · Vibe Points earned this season");
+                rows.add(ActionRow.of(
+                        Button.secondary("hub:POINTS:" + (pg - 1), "◀ Prev").withDisabled(pg == 0),
+                        Button.secondary("hub:POINTS:" + (pg + 1), "Next ▶").withDisabled(pg >= pages - 1)));
+                rows.add(boardsRow(Page.POINTS));
+            }
+            case GUIDE -> {
+                e.setColor(Cards.GREEN).setTitle("📖 How to climb").setDescription(BattleCards.guide());
+                rows.add(boardsRow(Page.GUIDE));
+            }
+            case PREMIUM -> {
+                e.setColor(Cards.GOLD).setTitle("👑 What's VibeCity Premium?")
+                        .setDescription(BattleCards.premium(perks(), publicUrl()));
+                rows.add(ActionRow.of(Button.link(publicUrl() + "/subscription", "See Premium plans").withEmoji(Emoji.fromUnicode("👑"))));
+                rows.add(boardsRow(Page.PREMIUM));
             }
             case BATTLE -> {
                 var rec = game.record(season, me).orElse(null);
@@ -350,6 +378,42 @@ public class Hub {
             }
         }
         return new View(e.build(), rows);
+    }
+
+    /** Under the leaderboard: switch boards, the guide and what Premium is. */
+    static ActionRow boardsRow(Page current) {
+        return ActionRow.of(
+                boardButton(Page.LADDER, "Battle ladder", "🥊", current),
+                boardButton(Page.POINTS, "Points", "💰", current),
+                boardButton(Page.GUIDE, "How to climb", "📖", current),
+                boardButton(Page.PREMIUM, "Premium", "👑", current));
+    }
+
+    /** Ids end in ":0" so they never repeat the nav row's ("hub:LADDER"): Discord refuses a message with the same id twice. */
+    private static Button boardButton(Page p, String label, String emoji, Page current) {
+        Button b = (p == current ? Button.primary("hub:" + p.name() + ":0", label) : Button.secondary("hub:" + p.name() + ":0", label))
+                .withEmoji(Emoji.fromUnicode(emoji));
+        return p == current ? b.asDisabled() : b;
+    }
+
+    /** What Premium gives, from the app (falls back to the built-in list if the app can't be reached). */
+    private List<String> perks() {
+        if (api == null) return BattleCards.PREMIUM_FALLBACK;
+        try {
+            var p = api.premiumPerks();
+            if (p.isPresent() && p.get().path("perks").isArray() && !p.get().path("perks").isEmpty()) {
+                List<String> out = new ArrayList<>();
+                p.get().path("perks").forEach(x -> out.add(x.asText()));
+                return out;
+            }
+        } catch (VibeCityApi.ApiException e) {
+            log.debug("No perks list: {}", e.getMessage());
+        }
+        return BattleCards.PREMIUM_FALLBACK;
+    }
+
+    private String publicUrl() {
+        return config == null ? "https://vibecity.app" : config.publicUrl();
     }
 
     static ActionRow nav(Page current) {

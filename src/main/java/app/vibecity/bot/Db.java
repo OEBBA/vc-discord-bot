@@ -118,6 +118,21 @@ public class Db implements AutoCloseable {
             CREATE TABLE IF NOT EXISTS posts (
               guild_id TEXT NOT NULL, key TEXT NOT NULL, channel_id TEXT, message_id TEXT,
               PRIMARY KEY (guild_id, key))""",
+            // /drop: one song a day per person, posted in #premieres. featured = picked as Featured Drop of the Day.
+            """
+            CREATE TABLE IF NOT EXISTS drops (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, discord_id TEXT NOT NULL, day TEXT NOT NULL, week TEXT NOT NULL,
+              song_id INTEGER NOT NULL, judge INTEGER NOT NULL DEFAULT 0, social_ok INTEGER NOT NULL DEFAULT 0,
+              channel_id TEXT, message_id TEXT, featured INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+              UNIQUE (day, discord_id))""",
+            // one row per day once its Featured Drop was picked (drop_id null: no drop qualified)
+            """
+            CREATE TABLE IF NOT EXISTS drop_featured (day TEXT PRIMARY KEY, drop_id INTEGER)""",
+            // the "drop on 5 days in a week" bonus, paid once a week
+            """
+            CREATE TABLE IF NOT EXISTS drop_weeks (week TEXT NOT NULL, discord_id TEXT NOT NULL, PRIMARY KEY (week, discord_id))""",
+            "CREATE INDEX IF NOT EXISTS ledger_reason ON ledger (discord_id, reason)",
+            "CREATE INDEX IF NOT EXISTS ledger_at ON ledger (at)",
             "CREATE INDEX IF NOT EXISTS battles_status ON battles (status, guild_id)",
             "CREATE INDEX IF NOT EXISTS songs_owner ON songs (discord_id)",
         };

@@ -146,6 +146,138 @@ public class Game {
         db.insert("INSERT INTO ledger (discord_id, delta, reason, at) VALUES (?, ?, ?, ?)", id, delta, reason, now().toEpochMilli());
     }
 
+    /**
+     * Gives points once for a reason (e.g. "hit entry: contest 123"): a second call with the same reason gives nothing.
+     * True if the points were given now.
+     */
+    public boolean awardOnce(String id, int delta, String reason) {
+        return db.tx(() -> {
+            if (db.number("SELECT COUNT(*) FROM ledger WHERE discord_id = ? AND reason = ?", id, reason) > 0) return false;
+            addPoints(id, delta, reason);
+            return true;
+        });
+    }
+
+    // ---------- the points board (points earned this season) ----------
+
+    public static Instant seasonStarts(String season) {
+        return YearMonth.parse(season).atDay(1).atStartOfDay(ZONE).toInstant();
+    }
+
+    /** Earned this season: every gain counts, spending in the shop and refunds don't. */
+    private static final String EARNED = "FROM ledger l JOIN players p ON p.discord_id = l.discord_id "
+            + "WHERE l.delta > 0 AND l.reason NOT LIKE 'refund%' AND l.at >= ? AND l.at < ? ";
+
+    /** The points board: name, flair/title columns and {@code earned}, highest first (ties: who got there first). */
+    public List<Map<String, Object>> pointsBoard(String season, int offset, int limit) {
+        return db.query("SELECT p.*, SUM(l.delta) AS earned " + EARNED + "GROUP BY l.discord_id "
+                        + "ORDER BY earned DESC, MAX(l.at) ASC LIMIT ? OFFSET ?",
+                seasonStarts(season).toEpochMilli(), seasonEnds(seasonStarts(season)).toEpochMilli(), limit, offset);
+    }
+
+    public int pointsBoardSize(String season) {
+        return (int) db.number("SELECT COUNT(DISTINCT l.discord_id) " + EARNED,
+                seasonStarts(season).toEpochMilli(), seasonEnds(seasonStarts(season)).toEpochMilli());
+    }
+
+    public long earned(String season, String id) {
+        return db.number("SELECT COALESCE(SUM(l.delta), 0) " + EARNED + "AND l.discord_id = ?",
+                seasonStarts(season).toEpochMilli(), seasonEnds(seasonStarts(season)).toEpochMilli(), id);
+    }
+
+    /** Place on the points board (1 = top), or 0 if nothing earned this season. */
+    public int pointsPlace(String season, String id) {
+        long mine = earned(season, id);
+        if (mine <= 0) return 0;
+        return 1 + (int) db.number("SELECT COUNT(*) FROM (SELECT SUM(l.delta) AS e " + EARNED
+                        + "GROUP BY l.discord_id HAVING e > ?)",
+                seasonStarts(season).toEpochMilli(), seasonEnds(seasonStarts(season)).toEpochMilli(), mine);
+    }
+
+    // ---------- Hit of the Day points ----------
+
+    public static final int HIT_ENTRY_POINTS = 400;
+    public static final int HIT_WIN_POINTS = 100;
+
+    /**
+     * Hit of the Day points for a linked entrant of a finished contest: +400 for entering, +100 more for 1st place.
+     * Each is given once per contest, so a repeat (restart, re-post) gives nothing. Returns the points given now.
+     */
+    public int hitOfTheDay(String id, String contestId, int place) {
+        int given = 0;
+        if (awardOnce(id, HIT_ENTRY_POINTS, "hit entry: " + contestId)) given += HIT_ENTRY_POINTS;
+        if (place == 1 && awardOnce(id, HIT_WIN_POINTS, "hit win: " + contestId)) given += HIT_WIN_POINTS;
+        return given;
+    }
+
+    // ---------- /drop ----------
+
+    public static final int DROP_POINTS = 15;
+    public static final int DROP_WEEK_DAYS = 5;
+    public static final int DROP_WEEK_BONUS = 50;
+    public static final int FEATURED_DROP_POINTS = 40;
+    /** A drop needs at least this from the Judge to be picked as Featured Drop of the Day. */
+    public static final int FEATURED_MIN_JUDGE = 6;
+
+    public boolean droppedToday(String id) {
+        return db.number("SELECT COUNT(*) FROM drops WHERE day = ? AND discord_id = ?", day(now()), id) > 0;
+    }
+
+    public long addDrop(String id, long songId, int judge, boolean socialOk) {
+        return db.insert("INSERT INTO drops (discord_id, day, week, song_id, judge, social_ok, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                id, day(now()), week(now()), songId, judge, socialOk ? 1 : 0, now().toEpochMilli());
+    }
+
+    public void dropPosted(long dropId, String channelId, String messageId) {
+        db.update("UPDATE drops SET channel_id = ?, message_id = ? WHERE id = ?", channelId, messageId, dropId);
+    }
+
+    public int dropDaysThisWeek(String id) {
+        return (int) db.number("SELECT COUNT(*) FROM drops WHERE week = ? AND discord_id = ?", week(now()), id);
+    }
+
+    public record DropReward(int points, int daysThisWeek, boolean weekBonus) {}
+
+    /** The points for a posted drop: +15, and +50 the first time this week reaches 5 drop days. */
+    public DropReward dropRewards(String id, long dropId) {
+        int pts = awardOnce(id, DROP_POINTS, "drop: " + dropId) ? DROP_POINTS : 0;
+        int days = dropDaysThisWeek(id);
+        boolean bonus = false;
+        if (days >= DROP_WEEK_DAYS && db.update("INSERT OR IGNORE INTO drop_weeks (week, discord_id) VALUES (?, ?)", week(now()), id) > 0) {
+            addPoints(id, DROP_WEEK_BONUS, "drop week bonus: " + week(now()));
+            pts += DROP_WEEK_BONUS;
+            bonus = true;
+        }
+        return new DropReward(pts, days, bonus);
+    }
+
+    /**
+     * Picks the Featured Drop of the Day for {@code day} once: at random among that day's posted drops that scored
+     * {@link #FEATURED_MIN_JUDGE}+ with the Judge (no votes). The pick gets +40 and a 24-hour Fan Spotlight.
+     * Empty if the day was already decided or nothing qualified. The row has the drop plus title and name.
+     */
+    public Optional<Map<String, Object>> pickFeatured(String day, java.util.Random random) {
+        return db.tx(() -> {
+            if (db.number("SELECT COUNT(*) FROM drop_featured WHERE day = ?", day) > 0) return Optional.<Map<String, Object>>empty();
+            List<Map<String, Object>> pool = db.query("SELECT d.*, s.title, p.name FROM drops d JOIN songs s ON s.id = d.song_id "
+                    + "LEFT JOIN players p ON p.discord_id = d.discord_id WHERE d.day = ? AND d.judge >= ? AND s.voided = 0 "
+                    + "AND d.message_id IS NOT NULL ORDER BY d.id", day, FEATURED_MIN_JUDGE);
+            if (pool.isEmpty()) {
+                db.update("INSERT INTO drop_featured (day, drop_id) VALUES (?, NULL)", day);
+                return Optional.<Map<String, Object>>empty();
+            }
+            Map<String, Object> pick = pool.get(random.nextInt(pool.size()));
+            long dropId = Db.num(pick, "id");
+            String owner = Db.str(pick, "discord_id");
+            db.update("INSERT INTO drop_featured (day, drop_id) VALUES (?, ?)", day, dropId);
+            db.update("UPDATE drops SET featured = 1 WHERE id = ?", dropId);
+            addPoints(owner, FEATURED_DROP_POINTS, "featured drop: " + dropId);
+            db.insert("INSERT INTO spotlights (discord_id, song_id, until) VALUES (?, ?, ?)", owner,
+                    Db.num(pick, "song_id"), now().plus(SPOTLIGHT_TIME).toEpochMilli());
+            return Optional.of(pick);
+        });
+    }
+
     private Map<String, Object> today(String id) {
         String d = day(now());
         db.update("INSERT OR IGNORE INTO days (day, discord_id) VALUES (?, ?)", d, id);

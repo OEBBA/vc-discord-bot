@@ -164,6 +164,78 @@ public final class BattleCards {
                 .build();
     }
 
+    /** A /drop in #premieres (the song file is attached to the same message, so it plays right there). */
+    public static MessageEmbed drop(String title, String ownerId) {
+        return new EmbedBuilder().setColor(Cards.CYAN)
+                .setTitle("🎧 New drop: " + Cards.md(title))
+                .setDescription("Fresh from <@" + ownerId + ">. Press play below. 🔊\n\n"
+                        + "Got one of your own? Run **/drop** (one a day, +" + Game.DROP_POINTS + " Vibe Points).")
+                .build();
+    }
+
+    /** Announces the Featured Drop of the Day in #premieres. */
+    public static MessageEmbed featuredDrop(String title, String ownerId, String link) {
+        return new EmbedBuilder().setColor(Cards.GOLD)
+                .setTitle("⭐ Featured Drop of the Day: " + Cards.md(title))
+                .setDescription("By <@" + ownerId + ">. Pinned here and in the Fan Spotlight for 24 hours. [Listen](" + link + ")\n\n"
+                        + "Picked at random from yesterday's drops that scored " + Game.FEATURED_MIN_JUDGE
+                        + "+ with the VibeCity Judge. Drop a song with **/drop** for your shot tomorrow.")
+                .build();
+    }
+
+    /** The points board: earned this season, highest first. */
+    public static String pointsRows(List<Map<String, Object>> rows, int offset, String season, String me) {
+        if (rows.isEmpty()) return "*No points earned yet this season. Enter Hit of the Day, /drop a song or check in with /daily.*";
+        StringBuilder sb = new StringBuilder();
+        int place = offset;
+        for (var r : rows) {
+            place++;
+            sb.append(place <= 3 ? Cards.medal(place) : "`#" + place + "`").append(' ')
+                    .append(Game.decorated(r, season)).append(" · **").append(Db.num(r, "earned")).append("**")
+                    .append(me.equals(Db.str(r, "discord_id")) ? " ◀ you" : "").append('\n');
+        }
+        return sb.toString().strip();
+    }
+
+    /** /vibecity → How to climb: every way to earn, in one screen. */
+    public static String guide() {
+        return "There are **two boards**, both reset on the 1st of the month:\n"
+                + "🥊 **Battle ladder**: your battle rating. Win battles to climb. **#1 wins a month of VibeCity Premium.**\n"
+                + "💰 **Points board**: Vibe Points you earned this season. Spending them in the shop doesn't lower it.\n\n"
+                + "**Earn Vibe Points**\n"
+                + "🎤 Enter Hit of the Day · **+" + Game.HIT_ENTRY_POINTS + "** (+" + Game.HIT_WIN_POINTS + " more if you win)\n"
+                + "🎧 **/drop** a song · **+" + Game.DROP_POINTS + "** a day · **+" + Game.DROP_WEEK_BONUS + "** for "
+                + Game.DROP_WEEK_DAYS + " drop days in a week\n"
+                + "⭐ Featured Drop of the Day · **+" + Game.FEATURED_DROP_POINTS + "**\n"
+                + "🥊 Battle · win **+" + Game.WIN_POINTS + "**, draw **+" + Game.DRAW_POINTS + "**\n"
+                + "🎯 Daily quests · up to **+" + (Game.QUEST_VOTES + Game.QUEST_FIGHT + Game.QUEST_CHECK_IN) + "** a day, **+"
+                + Game.WEEKLY_BONUS + "** for all 3 on " + Game.WEEKLY_DAYS + " days\n"
+                + "📅 **/daily** check-in · **+" + Game.QUEST_CHECK_IN + "**, +" + Game.STREAK_BONUS_PER_DAY + " per streak day (up to +"
+                + Game.STREAK_BONUS_MAX + ")\n\n"
+                + "**Fastest way up:** enter Hit of the Day (it's worth more than a month of check-ins), /drop every day, "
+                + "and don't break your /daily streak.\n"
+                + "🔗 Hit of the Day points need your Discord linked to VibeCity: run **/link** once.";
+    }
+
+    /** /vibecity → Premium: what it is and where to get it. */
+    public static String premium(List<String> perks, String publicUrl) {
+        StringBuilder sb = new StringBuilder("**VibeCity Premium** is VibeCity's paid membership for artists. It gives you:\n");
+        for (String p : perks) sb.append("• ").append(p).append('\n');
+        sb.append("\n**Ways to get it**\n")
+                .append("💳 Subscribe: ").append(publicUrl).append("/subscription\n")
+                .append("🥊 Finish **#1 on the battle ladder** this month: a free month\n")
+                .append("🛒 **1 Week of Premium** in the Vibe Shop: ").append(Game.Item.PREMIUM_WEEK.price)
+                .append(" Vibe Points (once a month)");
+        return sb.toString();
+    }
+
+    /** What Premium gives, if the app can't be asked (kept in line with the app's PremiumPerks). */
+    static final List<String> PREMIUM_FALLBACK = List.of(
+            "🎟️ 5 Premium Entry Tickets every month: free entries into Hit of the Day and every contest",
+            "🎬 Unlimited Creator Studio videos (Basic: 3 a month)",
+            "🎤 Unlimited gig applications (Basic: 3 a month)",
+            "🚀 More crowdfunding campaigns, and you can delete campaigns");
+
     static String trim(String s, int max) {
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }

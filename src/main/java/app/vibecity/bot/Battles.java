@@ -168,6 +168,198 @@ public class Battles {
         submit(() -> checkAndJoin(hook, guild, ch, me, name, title, ext.isEmpty() ? "mp3" : ext, file.getProxy(), opponent));
     }
 
+    // ---------- /drop: one song a day in #premieres ----------
+
+    public static final String PREMIERES = "premieres";
+
+    /** {@code /drop song title i_own_this [share_on_socials]}: the same file and rights checks as /battle. */
+    public void drop(SlashCommandInteractionEvent event) {
+        Guild guild = event.getGuild();
+        if (guild == null) {
+            event.reply("Drops happen in a server. Run /drop there.").setEphemeral(true).queue();
+            return;
+        }
+        if (!event.getOption("i_own_this").getAsBoolean()) {
+            event.reply("🙅 Drops are only for songs **you made or own the rights to**. Got one of your own? Run /drop again. 🎤")
+                    .setEphemeral(true).queue();
+            return;
+        }
+        TextChannel ch = ServerSetup.text(guild, PREMIERES);
+        if (ch == null) {
+            event.reply("This server doesn't have a #premieres channel yet. An admin can add it with /setup-server.").setEphemeral(true).queue();
+            return;
+        }
+        var file = event.getOption("song").getAsAttachment();
+        String title = event.getOption("title").getAsString().strip();
+        var social = event.getOption("share_on_socials");
+        boolean socialOk = social != null && social.getAsBoolean();
+        String ext = ext(file.getFileName());
+        if (!AUDIO.contains(ext) && (file.getContentType() == null || !file.getContentType().startsWith("audio/"))) {
+            event.reply("That isn't an audio file. Send an MP3, WAV, M4A, OGG or FLAC.").setEphemeral(true).queue();
+            return;
+        }
+        if (file.getSize() > MAX_UPLOAD) {
+            event.reply("That file's over 25 MB. An MP3 export works great.").setEphemeral(true).queue();
+            return;
+        }
+        if (title.isEmpty() || title.length() > 80) {
+            event.reply("Give the song a title of 1 to 80 characters.").setEphemeral(true).queue();
+            return;
+        }
+        String me = event.getUser().getId();
+        String name = displayName(event.getMember(), event.getUser().getEffectiveName());
+        event.deferReply(true).queue();
+        InteractionHook hook = event.getHook();
+        submit(() -> checkAndDrop(hook, guild, ch, me, name, title, ext.isEmpty() ? "mp3" : ext, file.getProxy(), socialOk));
+    }
+
+    private void checkAndDrop(InteractionHook hook, Guild guild, TextChannel ch, String me, String name, String title,
+                              String ext, net.dv8tion.jda.api.utils.AttachmentProxy proxy, boolean socialOk) {
+        game.player(me, name);
+        if (Db.num(game.playerRow(me), "banned") > 0) {
+            hook.editOriginal("🚫 You can't drop songs anymore: " + Game.STRIKES_TO_BAN + " songs of yours were found to be someone else's.").queue();
+            return;
+        }
+        if (game.droppedToday(me)) {
+            hook.editOriginal("🎧 You already dropped a song today. One a day: come back tomorrow (midnight Eastern)!").queue();
+            return;
+        }
+        hook.editOriginal("🎧 The VibeCity Judge is listening to **" + Cards.md(title) + "**…").queue();
+        Path tmp;
+        try {
+            Files.createDirectories(songsDir);
+            tmp = Files.createTempFile(songsDir, "drop-", "." + ext);
+            try (InputStream in = proxy.download().get(90, TimeUnit.SECONDS)) {
+                Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception e) {
+            log.warn("Couldn't download a drop: {}", e.toString());
+            hook.editOriginal("I couldn't download that file. Please try again.").queue();
+            return;
+        }
+        try {
+            Audio.Analysis a = audioOk ? audio.analyze(tmp) : new Audio.Analysis(null, null, null, null, null, Map.of(), new int[0]);
+            String problem = rights.problem(title, a.tags());
+            if (problem != null) {
+                hook.editOriginal("🙅 This looks like someone else's song: " + problem + ".\nDrops are for your own music. "
+                        + "If it really is yours, rename it (and clear the file's artist tags) and try again.").queue();
+                return;
+            }
+            if (audioOk && a.duration() != null && a.duration() < 30) {
+                hook.editOriginal("That's under 30 seconds. Drop a real song (1:30 or more scores best).").queue();
+                return;
+            }
+            var same = game.sameRecording(me, a.fingerprint());
+            if (same.isPresent()) {
+                hook.editOriginal(Db.num(same.get(), "voided") > 0
+                        ? "🚫 This recording was removed (it wasn't the uploader's own)."
+                        : "🙅 This exact recording belongs to another account. Only the artist can drop their song.").queue();
+                return;
+            }
+            Judge.Verdict v = audioOk ? Judge.score(a) : new Judge.Verdict(0, List.of("The Judge is offline right now."));
+            long songId = game.addSong(me, title, sha256(tmp), a.fingerprint(), a.duration(), v.points(),
+                    String.join("\n", v.notes()), null);
+            Path keep = songsDir.resolve(songId + "." + ext);
+            Files.move(tmp, keep, StandardCopyOption.REPLACE_EXISTING);
+            game.db().update("UPDATE songs SET file = ? WHERE id = ?", keep.toString(), songId);
+            long dropId = game.addDrop(me, songId, v.points(), socialOk);
+
+            String fileName = title.replaceAll("[^A-Za-z0-9 _-]", "").strip();
+            Message m = send(ch, new MessageCreateBuilder().setEmbeds(BattleCards.drop(title, me))
+                    .setAllowedMentions(List.of()).setFiles(FileUpload.fromData(keep, (fileName.isEmpty() ? "drop" : fileName) + "." + ext)).build());
+            if (m == null) {
+                hook.editOriginal("I couldn't post in #" + PREMIERES + " (the bot needs Send Messages and Attach Files there). "
+                        + "Nothing was counted: try again later.").queue();
+                game.db().update("DELETE FROM drops WHERE id = ?", dropId);
+                return;
+            }
+            game.dropPosted(dropId, ch.getId(), m.getId());
+            Game.DropReward r = game.dropRewards(me, dropId);
+            hook.editOriginal(dropReply(m.getJumpUrl(), r, v, socialOk)).queue();
+            log.info("Drop {} by {} posted", dropId, me);
+        } catch (IOException e) {
+            log.warn("Drop handling failed: {}", e.toString());
+            hook.editOriginal("Something went wrong with that file. Please try again.").queue();
+        } finally {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // it was moved, or it's gone
+            }
+        }
+    }
+
+    static String dropReply(String link, Game.DropReward r, Judge.Verdict v, boolean socialOk) {
+        StringBuilder sb = new StringBuilder("🎧 **Dropped!** " + link + "\n💰 **+" + r.points() + " Vibe Points**");
+        if (r.weekBonus()) sb.append(" (including the **+").append(Game.DROP_WEEK_BONUS).append("** bonus for ")
+                .append(Game.DROP_WEEK_DAYS).append(" drop days this week 🔥)");
+        sb.append("\n📅 Drop days this week: **").append(Math.min(r.daysThisWeek(), Game.DROP_WEEK_DAYS)).append("/")
+                .append(Game.DROP_WEEK_DAYS).append("**");
+        sb.append("\n⭐ ").append(v.points() >= Game.FEATURED_MIN_JUDGE
+                ? "You're in the running for **Featured Drop of the Day** (picked at random after midnight Eastern)."
+                : "Featured Drop of the Day needs **" + Game.FEATURED_MIN_JUDGE + "/" + Judge.MAX + "** from the Judge. See the notes below to get there.");
+        if (socialOk) sb.append("\n📱 You opted in: if this drop is featured, VibeCity may post it on its socials.");
+        sb.append("\n\n**VibeCity Judge: ").append(v.points()).append("/").append(Judge.MAX).append("** (only you see this)\n")
+                .append(String.join("\n", v.notes()));
+        return sb.toString();
+    }
+
+    /** After midnight Eastern: picks yesterday's Featured Drop (once), pins it and announces it in #premieres. */
+    void featureDrops() {
+        String yesterday = Game.day(game.now().minus(Duration.ofDays(1)));
+        var pick = game.pickFeatured(yesterday, new java.util.Random());
+        if (pick.isEmpty()) return;
+        var d = pick.get();
+        TextChannel ch = jda.getTextChannelById(Db.str(d, "channel_id"));
+        if (ch == null) return;
+        try {
+            ch.pinMessageById(Db.str(d, "message_id")).complete();
+        } catch (RuntimeException e) {
+            log.warn("Couldn't pin the Featured Drop ({}). Give the bot Pin Messages in #{}.", e.getMessage(), PREMIERES);
+        }
+        Role alerts = ch.getGuild().getRolesByName("Radio Alerts", true).stream().findFirst().orElse(null);
+        String link = "https://discord.com/channels/" + ch.getGuild().getId() + "/" + ch.getId() + "/" + Db.str(d, "message_id");
+        MessageCreateBuilder mb = new MessageCreateBuilder()
+                .setContent(alerts == null ? null : "<@&" + alerts.getId() + ">")
+                .setEmbeds(BattleCards.featuredDrop(Db.str(d, "title"), Db.str(d, "discord_id"), link))
+                .setAllowedMentions(List.of());
+        if (alerts != null) mb.mentionRoles(alerts.getId());
+        send(ch, mb.build());
+        dm(Db.str(d, "discord_id"), "⭐ **Your drop \"" + Cards.md(Db.str(d, "title")) + "\" is today's Featured Drop!** "
+                + "It's pinned in #" + PREMIERES + ", in the Fan Spotlight for 24 hours, and you got **+" + Game.FEATURED_DROP_POINTS
+                + " Vibe Points**. " + link);
+        log.info("Featured Drop for {}: drop {}", yesterday, Db.num(d, "id"));
+    }
+
+    // ---------- Hit of the Day points ----------
+
+    /**
+     * +400 to every linked entrant of the latest finished Hit of the Day and +100 more to its winner, once each.
+     * Reads {@code linkedEntrants} from the app's latest results (only accounts linked to Discord can get points).
+     */
+    void hitOfTheDayPoints() {
+        Optional<JsonNode> results;
+        try {
+            results = api.latestResults();
+        } catch (VibeCityApi.ApiException e) {
+            return;   // the app is down: try again next hour
+        }
+        if (results.isEmpty()) return;
+        String contestId = results.get().path("contestId").asText("");
+        if (contestId.isEmpty()) return;
+        for (JsonNode e : results.get().path("linkedEntrants")) {
+            String id = e.path("discordId").asText("");
+            if (id.isEmpty()) continue;
+            int given = game.hitOfTheDay(id, contestId, e.path("place").asInt(0));
+            if (given > 0) {
+                dm(id, "🎤 **+" + given + " Vibe Points** for entering Hit of the Day"
+                        + (given > Game.HIT_ENTRY_POINTS ? ", including **+" + Game.HIT_WIN_POINTS + "** for winning! 👑" : "!")
+                        + " See where you stand: /vibecity → Leaderboard → 💰 Points."
+                        + "\n📊 Your score card is ready in the VibeCity app: open the contest to see your scores.");
+            }
+        }
+    }
+
     private void checkAndJoin(InteractionHook hook, Guild guild, TextChannel ch, String me, String name, String title,
                               String ext, net.dv8tion.jda.api.utils.AttachmentProxy proxy, String opponent) {
         game.player(me, name);
@@ -540,6 +732,8 @@ public class Battles {
         for (var s : game.seasonsWaitingForPrize()) deliverPrize(Db.str(s, "season"), Db.str(s, "candidate"), false);
         expireColors();
         hitOfTheDayRoles();
+        hitOfTheDayPoints();
+        featureDrops();
         cleanFiles();
     }
 

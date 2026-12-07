@@ -44,6 +44,10 @@ public class BotState {
     public String rolePickerMessageId;
     public String welcomeMessageId;
     public String rulesMessageId;
+    /** Hit of the Day contests seen taking entries, checked once they close for a night nobody entered. */
+    public Set<String> closeWatch = new LinkedHashSet<>();
+    /** Contests a showcase round was posted for (nobody entered). */
+    public Set<String> showcasePosted = new LinkedHashSet<>();
     /** False on the very first run. */
     public boolean seeded;
 
@@ -70,6 +74,8 @@ public class BotState {
         trim(lastCallPosted, MAX_IDS);
         trim(resultsPosted, MAX_IDS);
         trim(walkoutsPosted, MAX_WALKOUTS);
+        trim(closeWatch, MAX_IDS);
+        trim(showcasePosted, MAX_IDS);
         while (lineupSince.size() > MAX_IDS) lineupSince.remove(lineupSince.keySet().iterator().next());
         while (lineupCount.size() > MAX_IDS) lineupCount.remove(lineupCount.keySet().iterator().next());
         try {

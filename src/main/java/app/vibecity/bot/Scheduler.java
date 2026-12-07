@@ -82,6 +82,7 @@ public class Scheduler {
 
         if (featured != null) {
             String id = featured.path("id").asText();
+            if (!id.isEmpty() && state.closeWatch.add(id)) state.save();
             TextChannel tonightCh = ServerSetup.text(guild, ServerLayout.TONIGHT);
             if (tonightCh != null && !state.doorsPosted.contains(id)) {
                 Poster.send(tonightCh, Cards.doorsOpen(featured));
@@ -117,6 +118,50 @@ public class Scheduler {
                 log.info("Results posted for {}", rid);
             }
         }
+
+        showcase(guild, featured);
+    }
+
+    /**
+     * Checks the Hit of the Day contests that have closed: one nobody entered at all gets a showcase card in #results.
+     * Anything else (a real result, a cancel with even one entry, an unclear answer) posts nothing extra.
+     */
+    private void showcase(Guild guild, JsonNode open) throws VibeCityApi.ApiException {
+        String openId = open == null ? "" : open.path("id").asText();
+        for (String id : java.util.List.copyOf(state.closeWatch)) {
+            if (id.equals(openId)) continue;   // still taking entries
+            Optional<JsonNode> page = api.entries(id, null);
+            Showcase verdict = page.map(Scheduler::showcaseFor).orElse(Showcase.NO);
+            if (verdict == Showcase.WAIT) continue;
+            if (verdict == Showcase.YES && !state.showcasePosted.contains(id)) {
+                TextChannel ch = ServerSetup.text(guild, ServerLayout.RESULTS);
+                if (ch == null) continue;   // try again once #results exists
+                String title = page.get().path("contestTitle").asText("Hit of the Day");
+                String enterUrl = open == null ? null : open.path("entryUrl").asText(null);
+                Poster.send(ch, Cards.showcase(id, title,api.latestResults().orElse(null), enterUrl));
+                state.showcasePosted.add(id);
+                log.info("Showcase round posted for {} (nobody entered)", id);
+            }
+            state.closeWatch.remove(id);
+            state.save();
+        }
+    }
+
+    enum Showcase { YES, NO, WAIT }
+
+    /**
+     * YES only for a cancelled contest the app firmly says has no entry on record (refunded ones count as entries).
+     * Still open or being judged: WAIT. Finished, or no clear answer (e.g. an older app without the field): NO.
+     */
+    static Showcase showcaseFor(JsonNode page) {
+        String status = page.path("status").asText("");
+        switch (status) {
+            case "SIGNUP", "OPEN", "JUDGING", "NEEDS_REVIEW": return Showcase.WAIT;
+            case "CANCELLED": break;
+            default: return Showcase.NO;
+        }
+        JsonNode any = page.get("anyEntries");
+        return any != null && any.isBoolean() && !any.booleanValue() ? Showcase.YES : Showcase.NO;
     }
 
     /** Posts new walkouts for a contest. True if it ran (channel there, app answered), false to try again later. */
