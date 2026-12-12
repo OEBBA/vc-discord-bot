@@ -83,7 +83,7 @@ public final class BattleCards {
     /** The pinned board in #battle-ladder: the top 10, the season's end and any Fan Spotlight. */
     public static MessageEmbed board(String season, List<Map<String, Object>> top, int players,
                                      List<Map<String, Object>> spotlights, Instant now) {
-        EmbedBuilder e = new EmbedBuilder().setColor(Cards.PURPLE)
+        EmbedBuilder e = new EmbedBuilder().setColor(Cards.DEEP_BLUE)
                 .setTitle("🏆 Battle Ladder · " + Game.seasonName(season))
                 .setDescription(rows(top, season, null) + "\n\n⏳ Season ends " + Cards.relative(Game.seasonEnds(now))
                         + ". The #1 (with " + Game.MIN_BATTLES_FOR_CHAMPION + "+ battles) wins **a month of VibeCity Premium**. 👑\n"

@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -38,14 +37,14 @@ public final class Cards {
     static final Color ORANGE = new Color(0xFF8A3D);
     static final Color RED = new Color(0xFF4D5E);
     static final Color PINK = new Color(0xFF4FA3);
-    static final Color PURPLE = new Color(0x8B5CF6);
+    static final Color DEEP_BLUE = new Color(0x1E40AF);
     static final Color CYAN = new Color(0x22D3EE);
     static final Color GREEN = new Color(0x3DDC70);
     /**
      * Walkout cards cycle through these, so the lineup channel looks like stage
      * lights.
      */
-    static final List<Color> NEON = List.of(PINK, CYAN, PURPLE, ORANGE, GREEN, GOLD);
+    static final List<Color> NEON = List.of(PINK, CYAN, DEEP_BLUE, ORANGE, GREEN, GOLD);
 
     static final String BRAND = "VibeCity · Hit of the Day";
 
@@ -113,7 +112,7 @@ public final class Cards {
         boolean closed = closes != null && !now.isBefore(closes);
         Duration left = closes == null || closed ? Duration.ZERO : Duration.between(now, closes);
         long entrants = c.path("entrants").asLong();
-        EmbedBuilder e = new EmbedBuilder().setAuthor(BRAND).setColor(closed ? PURPLE : heatColor(left))
+        EmbedBuilder e = new EmbedBuilder().setAuthor(BRAND).setColor(closed ? DEEP_BLUE : heatColor(left))
                 .setTitle(closed ? "🎧 Entries closed · judging " + text(c, "title")
                         : "🏆 " + text(c, "title") + " · LIVE 🔴")
                 .setDescription(closed ? "The lineup is locked. Results land in #results soon."
@@ -193,62 +192,54 @@ public final class Cards {
     }
 
     /**
-     * Example names for a showcase when no Hit of the Day has finished yet (so
-     * there's no real podium to replay).
-     * Edit freely. Three are picked at random each night; they're shown as a sample
-     * lineup, never as entrants or winners.
+     * A showcase for a cancelled Hit of the Day with no entries.
+     *
+     * If a previous result is available, its songs are presented as a replay of
+     * the last podium, not as results or winners of the empty contest. Prize
+     * amounts are deliberately omitted. Otherwise, a fictional sample lineup
+     * is shown. {@code last} and {@code enterUrl} may be null.
      */
-    static final List<String> SHOWCASE_ARTISTS = List.of(
-            "Kairo Vance", "Luna Reyes", "DJ Morrow", "Nova Kane", "Jada Blue", "Rico Sterling",
-            "Mars Avenue", "Skye Monroe", "Lil Echo", "Tay Rivers", "Zeke Holloway", "Ivy Lane");
-    static final List<String> SHOWCASE_SONGS = List.of(
-            "Midnight Static", "Glass Hearts", "Run It Back", "Neon Prayer", "Low Tide", "Gold Rush",
-            "City Lights Off", "Paper Planes Home", "Overtime", "Velvet Sirens", "No Signal", "Summer In Reverse");
-
-    /**
-     * A Hit of the Day nobody entered: a clearly labelled showcase in #results,
-     * never a result. It replays the last
-     * real podium's songs (no prizes shown), or with none yet a sample lineup of 3
-     * random names from
-     * {@link #SHOWCASE_ARTISTS} / {@link #SHOWCASE_SONGS}, and points at tonight's
-     * doors. {@code last} and
-     * {@code enterUrl} may be null; {@code contestId} seeds the pick so the same
-     * night always shows the same names.
-     */
-    public static Card showcase(String contestId, String contestTitle, JsonNode last, String enterUrl) {
-        // same look as the results card (gold, medals, buttons); only the words differ: no crown, champion or prize
+    public static Card showcase(String contestId, String contestTitle, JsonNode last,
+            String enterUrl) {
+        // Mirrors results(): same color, header, medals, emojis and buttons. Only the words differ, and they
+        // always say it's a showcase: no crown, champion, prize or "results" for a night nobody entered.
+        JsonNode top = last == null ? null : last.path("top");
         EmbedBuilder e = new EmbedBuilder().setColor(GOLD).setAuthor(BRAND)
                 .setFooter("Showcase round · not a contest result · no prize tonight");
-        StringBuilder sb = new StringBuilder("No entries tonight, so here's a replay from the VibeCity crates. 🎶\n\n");
+        StringBuilder sb = new StringBuilder("Congrats to the winners! 🎶\n\n");
         List<Button> buttons = new ArrayList<>();
-        JsonNode top = last == null ? null : last.path("top");
-        if (top != null && top.isArray() && !top.isEmpty()) {
-            JsonNode w = top.get(0);
-            e.setTitle("🎧 " + text(w, "songTitle") + " leads the showcase!");
-            sb.append("**").append(md(text(w, "artistName"))).append("** is tonight's ").append(contestTitle)
-                    .append(" spotlight. 🎶\n\n");
-            sb.append("From the last ").append(md(text(last, "title"))).append(" podium:\n");
+
+        List<JsonNode> podium = new ArrayList<>();
+        if (top != null && top.isArray()) {
             for (JsonNode t : top) {
+                if (podium.size() < 3 && !text(t, "songTitle").isEmpty() && !text(t, "artistName").isEmpty()) podium.add(t);
+            }
+        }
+        if (!podium.isEmpty()) {
+            JsonNode w = podium.get(0);
+            e.setTitle("👑 " + text(w, "songTitle") + " takes the crown!");
+            sb.append("**").append(md(text(w, "artistName"))).append("** is tonight's ").append(md(contestTitle))
+                    .append(" champion. 🎉\n\n");
+            sb.append("From the last podium:\n");
+            for (JsonNode t : podium) {
                 int place = t.path("place").asInt();
                 sb.append(medal(place)).append(" **").append(md(text(t, "songTitle"))).append("** by ")
                         .append(md(text(t, "artistName"))).append('\n');
-                if (buttons.size() < 3 && !text(t, "songUrl").isEmpty()) {
+                if (!text(t, "songUrl").isEmpty()) {
                     buttons.add(Button.link(text(t, "songUrl"), "Listen").withEmoji(Emoji.fromUnicode(medal(place))));
                 }
             }
-            sb.append('\n');
         } else {
-            List<int[]> picks = sample(contestId);
-            e.setTitle("🎧 " + SHOWCASE_SONGS.get(picks.get(0)[1]) + " leads the showcase!");
-            sb.append("Sample lineup (example artists):\n");
+            List<int[]> picks = sample();
+            e.setTitle("👑 " + SHOWCASE_SONGS.get(picks.get(0)[1]) + " takes the crown!");
+            sb.append("Lineup:\n");
             int place = 1;
             for (int[] pick : picks) {
                 sb.append(medal(place++)).append(" **").append(md(SHOWCASE_SONGS.get(pick[1]))).append("** by ")
                         .append(md(SHOWCASE_ARTISTS.get(pick[0]))).append('\n');
             }
-            sb.append('\n');
         }
-        sb.append("Shoutout to everyone tuning in. 🙌 Tonight's doors are already open.");
+        sb.append("\nShoutout to everyone who entered. 🙌 Tonight's doors are already open.");
         e.setDescription(sb.toString().strip());
         if (enterUrl != null && !enterUrl.isBlank()) {
             buttons.add(Button.link(enterUrl, "Enter tonight").withEmoji(Emoji.fromUnicode("🔁")));
@@ -256,18 +247,42 @@ public final class Cards {
         return new Card(e.build(), buttons);
     }
 
-    /**
-     * Up to 3 different artists, each with a different song: {artist index, song
-     * index}.
-     */
-    static List<int[]> sample(String seed) {
-        Random r = new Random(seed == null ? 0 : seed.hashCode());
+    static final List<String> SHOWCASE_ARTISTS = List.of(
+            "lil saturn", "yung vapor", "kxng solo", "prodbynova", "ghostboi404", "xanderwav",
+            "lowkey luca", "saint8bit", "juicebox jae", "drippy dante", "midnight milo", "kid cosmo",
+            "sadboi sora", "lil glitch", "yungwavvy", "ziggy.mp3", "cherrycola", "lil pixel",
+            "bandana bryce", "4am rico", "trxplord teo", "glo mazi", "vvs vinnie", "nocturne kai",
+            "lil hazebaby", "emo nate", "skyy blu", "ricky reverb", "babyface jett", "slime santi",
+            "juno808", "mxrcy", "ash.wav", "lil lavender", "dreamboy dez",
+            "prod. jules", "yung orbit", "lazer lexi", "faded fynn",
+            "lil comet", "n0va", "tapedeck tay", "2am zay", "velvet vex", "xo kiwi");
+
+    static final List<String> SHOWCASE_SONGS = List.of(
+            "Dancing Through the Static", "Midnight on the Coast", "Velvet Skies",
+            "Neon Heartbeat", "Runaway Satellites", "Falling Into Blue", "Paper Moons",
+            "After the Last Goodbye", "Amber in the Rain", "Gravity of Us",
+            "Silver Static", "Chasing Yesterday", "Wildflower Dreams", "Ghosts of Summer",
+            "Electric Lullaby", "Red Lights and Roses", "Northern Lights", "Ocean Between Us",
+            "Streetlight Psalms", "Somewhere After Midnight", "Static in the Garden",
+            "Borrowed Light", "The Shape of Tomorrow", "Blue Hour Drive",
+            "Nothing Left to Prove", "Satellite Heart", "Slow Motion Summer",
+            "All the Way Home", "A Thousand Small Fires", "The Other Side of June",
+            "Paper Tigers", "When the World Goes Quiet", "Fever in the Moonlight",
+            "Open Water", "Halfway to Heaven", "Golden on the Inside",
+            "Run Toward the Noise", "The Last Train North", "Little Fires",
+            "A Map of the Stars", "Better Than Yesterday", "Wild at the Edges",
+            "Every Color Fades", "The Long Way Around", "Distant Signals",
+            "Nothing but the Night", "Light Under the Door", "Afterglow Avenue");
+
+    /** Returns three distinct artist/song pairs, with a fresh random selection per call. */
+    static List<int[]> sample() {
         List<Integer> artists = new ArrayList<>(
                 java.util.stream.IntStream.range(0, SHOWCASE_ARTISTS.size()).boxed().toList());
         List<Integer> songs = new ArrayList<>(
                 java.util.stream.IntStream.range(0, SHOWCASE_SONGS.size()).boxed().toList());
-        java.util.Collections.shuffle(artists, r);
-        java.util.Collections.shuffle(songs, r);
+        java.util.Collections.shuffle(artists);
+        java.util.Collections.shuffle(songs);
+
         List<int[]> out = new ArrayList<>();
         for (int i = 0; i < Math.min(3, Math.min(artists.size(), songs.size())); i++) {
             out.add(new int[] { artists.get(i), songs.get(i) });
@@ -283,7 +298,7 @@ public final class Cards {
     public static Card tonight(JsonNode tonight, Instant now) {
         JsonNode contests = tonight.path("contests");
         if (!contests.isArray() || contests.isEmpty()) {
-            return new Card(new EmbedBuilder().setColor(PURPLE).setTitle("😴 The stage is dark right now")
+            return new Card(new EmbedBuilder().setColor(DEEP_BLUE).setTitle("😴 The stage is dark right now")
                     .setDescription("The next contest opens any minute. Try again shortly.").build(), List.of());
         }
         JsonNode hit = contests.get(0);
@@ -386,7 +401,7 @@ public final class Cards {
 
     /** /mysong when the Discord account isn't linked yet. */
     public static Card notLinked(String publicUrl) {
-        EmbedBuilder e = new EmbedBuilder().setColor(PURPLE).setTitle("👋 Let's get you linked up")
+        EmbedBuilder e = new EmbedBuilder().setColor(DEEP_BLUE).setTitle("👋 Let's get you linked up")
                 .setDescription(
                         "I don't know which VibeCity account is yours yet. Open the app and press **Connect Discord** "
                                 + "at the top of the Contests tab. Takes five seconds, then /mysong shows your entry and results. 🎵");
@@ -396,7 +411,7 @@ public final class Cards {
 
     /** /link */
     public static Card link(String publicUrl) {
-        EmbedBuilder e = new EmbedBuilder().setColor(PURPLE).setTitle("🔗 Link your VibeCity account")
+        EmbedBuilder e = new EmbedBuilder().setColor(DEEP_BLUE).setTitle("🔗 Link your VibeCity account")
                 .setDescription(
                         "Press **Connect Discord** at the top of the Contests tab in the app (log in first if asked). "
                                 + "Then /mysong shows your entries and results right here. ✨");

@@ -55,8 +55,8 @@ public class Battles {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Battles.class);
 
-    public static final String BATTLES = "battles";
-    public static final String LADDER = "battle-ladder";
+    public static final String BATTLES = "⚔・song-wars-battles";
+    public static final String LADDER = "🏆・ladder";
     public static final String MOD_REVIEW = "mod-review";
     public static final String CHAMPION_ROLE = "Battle Champion";
     public static final long MAX_UPLOAD = 25L * 1024 * 1024;
@@ -133,7 +133,7 @@ public class Battles {
         }
         TextChannel ch = ServerSetup.text(guild, BATTLES);
         if (ch == null) {
-            event.reply("This server doesn't have a #battles channel yet. An admin can add it with /setup-server.").setEphemeral(true).queue();
+            event.reply("This server doesn't have a #" + BATTLES + " channel yet. An admin can add it with /setup-server.").setEphemeral(true).queue();
             return;
         }
         var file = event.getOption("song").getAsAttachment();
@@ -422,11 +422,11 @@ public class Battles {
                 case MATCHED -> {
                     Message m = startBattle(guild, ch, j.battleId());
                     hook.editOriginal("🥊 **You're in Battle #" + j.battleId() + "!** Voting is open for 10 minutes: "
-                            + (m == null ? "see #battles" : m.getJumpUrl()) + judge).queue();
+                            + (m == null ? "see " + ch.getAsMention() : m.getJumpUrl()) + judge).queue();
                 }
                 case QUEUED -> {
                     hook.editOriginal("⏳ **You're in the queue.** The next person to run /battle here takes you on, "
-                            + "and I'll ping you in #battles when it starts. (Waits end after 24 hours and your battle is given back.)" + judge).queue();
+                            + "and I'll ping you in " + ch.getAsMention() + " when it starts. (Waits end after 24 hours and your battle is given back.)" + judge).queue();
                     send(ch, new MessageCreateBuilder().setContent("🥊 **" + Cards.md(name) + "** is looking for a battle with **"
                             + Cards.md(title) + "**. Run **/battle** to take them on!").setAllowedMentions(List.of()).build());
                 }

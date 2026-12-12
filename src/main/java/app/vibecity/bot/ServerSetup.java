@@ -22,10 +22,12 @@ import net.dv8tion.jda.api.interactions.components.ActionRow;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
 
 /**
- * /setup-server: creates the VibeCity categories, channels and roles that are missing (it never deletes, renames or
- * changes what already exists, so it's safe to run again), posts the role picker, and the #welcome and #rules text
- * from {@code content/welcome.md} and {@code content/rules.md}. With {@code refresh_text} it edits those two posts to
- * the files' current text.
+ * /setup-server: creates the VibeCity categories, channels and roles that are missing, renames the ones the layout
+ * renamed (keeping their history), hides every category but "Start here" until a member picks a role, and puts the
+ * categories and their channels in the layout's order. It never deletes anything and only touches channels in the
+ * layout, so it's safe to run again. It also posts the role picker, and the #welcome and #rules text from
+ * {@code content/welcome.md} and {@code content/rules.md}. With {@code refresh_text} it edits those two posts to the
+ * files' current text.
  */
 public class ServerSetup {
 
@@ -74,6 +76,7 @@ public class ServerSetup {
             for (ServerLayout.Channel ch : cat.channels()) {
                 String name = ServerLayout.displayName(ch);
                 if (find(category, name) != null) continue;
+                if (renameFormer(guild, category, ch, name, created)) continue;
                 GuildChannel made = create(guild, category, ch, name, community);
                 created.add("#" + name + " (" + kindOf(made) + ")");
                 if (ch.readOnly() && made instanceof IPermissionContainer pc) readOnly(guild, pc);
@@ -81,6 +84,8 @@ public class ServerSetup {
             }
         }
 
+        gate(guild, created);
+        order(guild, created);
         post(guild, refreshText, created);
         state.save();
         return created;
@@ -116,6 +121,91 @@ public class ServerSetup {
                 if (ch.slowmode() > 0) text.setSlowmode(ch.slowmode());
                 return text.complete();
         }
+    }
+
+    /** A channel the layout renamed (e.g. #battles): rename it in place and move it into its category. */
+    private static boolean renameFormer(Guild guild, Category category, ServerLayout.Channel ch, String name, List<String> created) {
+        for (String former : ch.formerNames()) {
+            TextChannel old = text(guild, former);
+            if (old == null) continue;
+            old.getManager().setName(name).setParent(category).complete();
+            created.add("renamed #" + former + " → #" + name);
+            return true;
+        }
+        return false;
+    }
+
+    // ---------- gated entry ----------
+
+    /**
+     * Every category but "Start here", and its layout channels, are hidden from @everyone and shown to the entry roles
+     * (the role picker's roles and the staff roles), so a new member sees only Start here until they pick a role.
+     * Mod-only channels stay mod-only. Channels that aren't in the layout are left alone. Only changes what's missing,
+     * so running it again costs nothing.
+     */
+    private static void gate(Guild guild, List<String> created) {
+        List<Role> entry = ServerLayout.entryRoles().stream()
+                .flatMap(n -> guild.getRolesByName(n, true).stream()).toList();
+        int changed = 0;
+        for (ServerLayout.Category cat : ServerLayout.CATEGORIES) {
+            if (cat.name().equalsIgnoreCase(ServerLayout.START_HERE)) continue;
+            Category category = guild.getCategoriesByName(cat.name(), true).stream().findFirst().orElse(null);
+            if (category == null) continue;
+            if (gate(guild, category, entry)) changed++;
+            for (ServerLayout.Channel ch : cat.channels()) {
+                if (ch.modOnly()) continue;
+                if (find(category, ServerLayout.displayName(ch)) instanceof IPermissionContainer pc && gate(guild, pc, entry)) changed++;
+            }
+        }
+        if (changed > 0) created.add("gated entry: " + changed + " categories/channels hidden until a role is picked");
+    }
+
+    private static boolean gate(Guild guild, IPermissionContainer pc, List<Role> entry) {
+        long view = Permission.VIEW_CHANNEL.getRawValue();
+        var manager = pc.getManager();
+        boolean changed = put(manager, pc, guild.getPublicRole(), 0L, view);
+        changed |= put(manager, pc, guild.getSelfMember(), view, 0L);
+        for (Role r : entry) changed |= put(manager, pc, r, view, 0L);
+        if (changed) manager.complete();
+        return changed;
+    }
+
+    /** Adds to a holder's override (keeping what's there); false if it already had it. */
+    private static boolean put(net.dv8tion.jda.api.managers.channel.attribute.IPermissionContainerManager<?, ?> manager,
+                               IPermissionContainer pc, net.dv8tion.jda.api.entities.IPermissionHolder holder,
+                               long allow, long deny) {
+        var o = pc.getPermissionOverride(holder);
+        long oldAllow = o == null ? 0L : o.getAllowedRaw(), oldDeny = o == null ? 0L : o.getDeniedRaw();
+        long newAllow = (oldAllow | allow) & ~deny, newDeny = (oldDeny | deny) & ~allow;
+        if (o != null && newAllow == oldAllow && newDeny == oldDeny) return false;
+        manager.putPermissionOverride(holder, newAllow, newDeny);
+        return true;
+    }
+
+    // ---------- order ----------
+
+    /** Puts the layout's categories first, in its order, and each one's channels in its order. Others keep their order after. */
+    private static void order(Guild guild, List<String> created) {
+        List<String> cats = ServerLayout.CATEGORIES.stream().map(c -> c.name().toLowerCase()).toList();
+        try {
+            guild.modifyCategoryPositions().sortOrder(java.util.Comparator.comparingInt(
+                    (GuildChannel c) -> rank(cats, c.getName()))).complete();
+            for (ServerLayout.Category cat : ServerLayout.CATEGORIES) {
+                Category category = guild.getCategoriesByName(cat.name(), true).stream().findFirst().orElse(null);
+                if (category == null) continue;
+                List<String> names = cat.channels().stream().map(ch -> ServerLayout.displayName(ch).toLowerCase()).toList();
+                java.util.Comparator<GuildChannel> byLayout = java.util.Comparator.comparingInt(c -> rank(names, c.getName()));
+                category.modifyTextChannelPositions().sortOrder(byLayout).complete();
+                category.modifyVoiceChannelPositions().sortOrder(byLayout).complete();
+            }
+        } catch (RuntimeException e) {
+            log.warn("Couldn't reorder the channels: {}", e.toString());
+        }
+    }
+
+    private static int rank(List<String> order, String name) {
+        int i = order.indexOf(name.toLowerCase());
+        return i < 0 ? Integer.MAX_VALUE : i;
     }
 
     private static void readOnly(Guild guild, IPermissionContainer channel) {
@@ -166,7 +256,8 @@ public class ServerSetup {
 
     static net.dv8tion.jda.api.entities.MessageEmbed rolePickerEmbed() {
         return new EmbedBuilder().setColor(Cards.PINK).setTitle("🎭 Who are you in the studio?")
-                .setDescription("Tap to add a role, tap again to drop it. Mix and match.\n\n"
+                .setDescription("**Pick at least one role to unlock the rest of the server.**\n"
+                        + "Tap to add a role, tap again to drop it. Mix and match.\n\n"
                         + "🎤 **Artist** · 🎛️ **Producer** · 🎙️ **Singer** · 🔥 **Rapper** · ✍️ **Songwriter**\n\n"
                         + "🔔 **Contest Alerts**: a ping for the last call before Hit of the Day closes\n"
                         + "📻 **Radio Alerts**: a ping when a premiere drops")

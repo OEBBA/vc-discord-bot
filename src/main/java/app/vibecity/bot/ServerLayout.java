@@ -13,10 +13,17 @@ public final class ServerLayout {
      * @param readOnly  @everyone can read but not post (the bot posts)
      * @param slowmode  seconds between posts per member (0 = off)
      */
-    /** @param modOnly hidden from everyone but the Admin and Mod roles (and the bot) */
-    public record Channel(String name, Kind kind, boolean readOnly, int slowmode, String topic, boolean modOnly) {
+    /**
+     * @param modOnly     hidden from everyone but the Admin and Mod roles (and the bot)
+     * @param formerNames old names: /setup-server renames a channel it finds under one of them (keeps its history and pins)
+     */
+    public record Channel(String name, Kind kind, boolean readOnly, int slowmode, String topic, boolean modOnly,
+                          List<String> formerNames) {
         Channel(String name, Kind kind, boolean readOnly, int slowmode, String topic) {
-            this(name, kind, readOnly, slowmode, topic, false);
+            this(name, kind, readOnly, slowmode, topic, false, List.of());
+        }
+        Channel(String name, Kind kind, boolean readOnly, int slowmode, String topic, boolean modOnly) {
+            this(name, kind, readOnly, slowmode, topic, modOnly, List.of());
         }
     }
 
@@ -41,21 +48,38 @@ public final class ServerLayout {
     public static final String PICK_ROLES = "pick-your-roles";
     public static final String CONTEST_ALERTS = "Contest Alerts";
 
+    /**
+     * The only category everyone sees. Every other category is hidden until a member picks at least one role in
+     * #pick-your-roles (staff roles Admin, Mod and Judge see everything too). See {@link #entryRoles()}.
+     */
+    public static final String START_HERE = "Start here";
+
+    /**
+     * Server order, top to bottom (/setup-server puts the categories and their channels in this order): the gate, then
+     * what we want people to notice first (battles and the ladder, the general chat, the contest), then the rest.
+     */
     public static final List<Category> CATEGORIES = List.of(
-        new Category("Start here", List.of(
+        new Category(START_HERE, List.of(
             new Channel(WELCOME, Kind.TEXT, true, 0, "Welcome to VibeCity"),
             new Channel(RULES, Kind.TEXT, true, 0, "Server rules"),
-            new Channel("announcements", Kind.TEXT, true, 0, "News from VibeCity"),
-            new Channel(PICK_ROLES, Kind.TEXT, true, 0, "Pick your roles and alerts"))),
+            new Channel(PICK_ROLES, Kind.TEXT, true, 0, "Pick a role to unlock the server"),
+            new Channel("announcements", Kind.TEXT, true, 0, "News from VibeCity"))),
+        new Category("Battles", List.of(
+            new Channel(Battles.BATTLES, Kind.TEXT, true, 0, "Live song battles: listen, then vote. Start one with /battle",
+                    false, List.of("battles")),
+            new Channel(Battles.LADDER, Kind.TEXT, true, 0, "This month's battle ladder. #1 wins a month of VibeCity Premium",
+                    false, List.of("battle-ladder")),
+            new Channel(Battles.MOD_REVIEW, Kind.TEXT, false, 0, "Mods: review the season champion's songs", true))),
+        new Category("Community", List.of(
+            new Channel("general", Kind.TEXT, false, 0, null),
+            new Channel("share-your-wins", Kind.TEXT, false, 0, "Streams, placements, gigs: share them"),
+            new Channel("off-topic", Kind.TEXT, false, 0, null),
+            new Channel("Hangout", Kind.VOICE, false, 0, null))),
         new Category("Hit of the Day", List.of(
             new Channel(TONIGHT, Kind.TEXT, true, 0, "Tonight's Hit of the Day: prize, entrants, time left"),
             new Channel(LINEUP, Kind.TEXT, true, 0, "Every song entered tonight"),
             new Channel(RESULTS, Kind.TEXT, true, 0, "Winners and prizes"),
             new Channel("winner-qa", Kind.TEXT, false, 0, "Ask the winners anything"))),
-        new Category("Battles", List.of(
-            new Channel(Battles.BATTLES, Kind.TEXT, true, 0, "Live song battles: listen, then vote. Start one with /battle"),
-            new Channel(Battles.LADDER, Kind.TEXT, true, 0, "This month's battle ladder. #1 wins a month of VibeCity Premium"),
-            new Channel(Battles.MOD_REVIEW, Kind.TEXT, false, 0, "Mods: review the season champion's songs", true))),
         new Category("Radio", List.of(
             new Channel("VibeCity Radio", Kind.STAGE_OR_VOICE, false, 0, null),
             new Channel("now-playing", Kind.TEXT, true, 0, "What's on VibeCity Radio"),
@@ -64,11 +88,6 @@ public final class ServerLayout {
             new Channel("feedback", Kind.FORUM, false, 60, "Post a song and get honest feedback. Give feedback to get feedback."),
             new Channel("collab-board", Kind.FORUM, false, 0, "Looking for a producer, vocalist, rapper or writer? Post here."),
             new Channel("resources", Kind.TEXT, false, 0, "Guides, tools and tips"))),
-        new Category("Community", List.of(
-            new Channel("general", Kind.TEXT, false, 0, null),
-            new Channel("share-your-wins", Kind.TEXT, false, 0, "Streams, placements, gigs: share them"),
-            new Channel("off-topic", Kind.TEXT, false, 0, null),
-            new Channel("Hangout", Kind.VOICE, false, 0, null))),
         new Category("Support", List.of(
             new Channel("help", Kind.TEXT, false, 0, "Questions about VibeCity"),
             new Channel("bug-reports", Kind.TEXT, false, 0, "Something broken? Tell us here")))
@@ -94,6 +113,13 @@ public final class ServerLayout {
         new Role(CONTEST_ALERTS, 0xFF5A5A, false, true, true),
         new Role("Radio Alerts", 0x8B5CF6, false, true, true)
     );
+
+    /** Roles that unlock the gated categories: everything on the role picker, plus the staff roles. */
+    public static List<String> entryRoles() {
+        List<String> names = new java.util.ArrayList<>(List.of("Admin", "Mod", "Judge"));
+        ROLES.stream().filter(Role::selfAssign).map(Role::name).forEach(names::add);
+        return names;
+    }
 
     /** Voice and stage channels get a speaker emoji in front ("🔊 VibeCity Radio"). */
     public static String displayName(Channel c) {

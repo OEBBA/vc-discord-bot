@@ -245,7 +245,7 @@ public class Hub {
                 int pages = Math.max(1, (size + PER_PAGE - 1) / PER_PAGE);
                 int pg = Math.max(0, Math.min(n, pages - 1));
                 int mine = game.place(season, me);
-                e.setColor(Cards.PURPLE).setTitle("🏆 Leaderboard · " + Game.seasonName(season))
+                e.setColor(Cards.DEEP_BLUE).setTitle("🏆 Leaderboard · " + Game.seasonName(season))
                         .setDescription(BattleCards.rows(game.ladder(season, pg * PER_PAGE, PER_PAGE), season, me)
                                 + "\n\n" + (mine > 0 ? "📍 You're **#" + mine + "** of " + size + "." : "📍 You're not on the ladder yet: one battle puts you on.")
                                 + "\n⏳ Season ends " + Cards.relative(Game.seasonEnds(now)) + ". #1 wins a month of VibeCity Premium. 👑")
@@ -303,7 +303,7 @@ public class Hub {
                 d.append("\n**How battles work**\n")
                         .append("1. Run **/battle** with your song, its title and **i_own_this: True** (your own music only).\n")
                         .append("   Add **opponent** to challenge someone, or leave it empty to take the next opponent.\n")
-                        .append("2. Both songs go up in #battles and the crowd has **10 minutes** to vote.\n")
+                        .append("2. Both songs go up in #" + Battles.BATTLES + " and the crowd has **10 minutes** to vote.\n")
                         .append("3. Each song's score is the **VibeCity Judge** (up to 10, for how well it's made) **+ 1 per vote**. ")
                         .append("Higher wins, equal is a draw.\n")
                         .append("4. Wins move you up the monthly ladder. The **#1** wins **a month of VibeCity Premium**. ")
